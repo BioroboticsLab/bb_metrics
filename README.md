@@ -26,6 +26,110 @@ cd bb_metrics
 pip install -e .
 ```
 
+## Mosaic
+
+The subpackage `bb_metrics.mosaic` (source folder `mosaic_adapter/`) computes the
+five-minute per-bee measurements inside a [mosaic](https://github.com/EcodylicScience/mosaic)
+dataset. It converts staged hive-hour trajectory files into mosaic tracks, runs the
+BB Metrics code of this package on them, and records the package's fingerprint. A feature
+step refuses to compute with other metric code than the code its recipe names. The
+conversion step is named by the converter's version, which changes when converted rows do.
+
+```bash
+# from a clone of this repository, in the environment that is to run it
+pip install -e ".[mosaic]"
+
+# without a clone
+pip install "bb_metrics[mosaic] @ git+https://github.com/BioroboticsLab/bb_metrics"
+```
+
+The extra needs Python 3.13 or later. On an earlier Python the extra does not install
+mosaic, and `import bb_metrics.mosaic` raises an `ImportError` that names the extra. The
+plain `pip install -e .` is unchanged. A recipe that sets `series: "recording"` needs
+mosaic `main` until its next release.
+
+**License.** bb_metrics is MIT. The extra installs mosaic, which is
+AGPL-3.0-or-later. Using the two together puts the combination under the AGPL.
+
+### Workflow
+
+Three commands take a window of a season to the product. Every path below is a
+placeholder.
+
+```bash
+python -m bb_metrics.mosaic.stage \
+    --share /path/to/season_share --out /path/to/stage \
+    --start 2030-01-01T00:00:00Z --end 2030-01-08T00:00:00Z \
+    --config-name season2030.py --tag-log tag_log_season2030.csv
+
+python -m bb_metrics.mosaic.build \
+    --stage /path/to/stage --work /path/to/work --origin 2030-01-01T00:00:00Z
+
+python -m mosaic pipeline run -m /path/to/work/dataset/dataset.yaml \
+    --recipe @/path/to/work/recipes/five_minute.json --workers 4 --parallel-mode process
+```
+
+- `stage` copies the window's camera files and the hive's all-detections files (they feed
+  the density columns), the season config, the calibration, the tag tables and the comb
+  grids from the share into a read-only stage with a checksum manifest. It lists a
+  camera or all-detections file that the share lacks in `SOURCE-MISSING`. It stops
+  before a copy that would leave less than `--min-free-gb` (default 30) free.
+- `build` makes `work/dataset`, defines the `bbmetrics-five-minute` feature in it, and
+  writes `work/recipes/five_minute.json` and `work/provenance.json`. It does not run a step. The
+  recipe has three steps: `convert`, `bbmetrics` (with the all-detections density
+  columns) and `bbmetrics_nodensity`.
+- `mosaic pipeline run` computes the steps.
+
+Parameters a user sets:
+
+- `--origin` (required for `build`): the UTC instant where the recording axis starts.
+  The `time` of every row is seconds since it. The package does not default it. A
+  wrong origin gives wrong times without an error.
+- `--hive` (`stage` and `build`, default `A`): the hive to stage and compute.
+- `--min-num-detections` (`build`): the detection gate of a bin. Without it, the gate
+  derives from each file's frame rate, as in a direct BB Metrics run. The feature's
+  `period` (default `5min`) and `min_track_seconds` (default 5) are params of the
+  recipe's feature steps.
+
+### MCP connector
+
+`mosaic agent serve --config <yaml>` serves a dataset to an MCP client. It needs
+`pip install "mosaic-behavior[mcp]"` in the environment of `bb_metrics[mosaic]`. The
+feature is a `def:` definition. The server must allow feature definitions. A
+template for the configuration file, whose relative paths are read from the file's
+folder:
+
+```yaml
+datasets:
+  - /path/to/work/dataset
+recipe_roots:
+  - /path/to/work/recipes
+allow_feature_definitions: true
+max_workers: 4
+allow_process_mode: true
+```
+
+An MCP client entry (the `.mcp.json` of Claude Code) that starts the server on a remote
+host over SSH:
+
+```json
+{
+  "mcpServers": {
+    "bb-metrics": {
+      "command": "ssh",
+      "args": [
+        "-T", "<host>",
+        "cd <dir> && exec <env>/bin/python -m mosaic agent serve --config <yaml>"
+      ]
+    }
+  }
+}
+```
+
+The server must run in the environment where `bb_metrics[mosaic]` is installed. The
+converter `bb_metrics__hive_hour` and the feature's package code load from that
+environment, and a server in another environment cannot convert or compute.
+
 ## Configuration
 
 Experiment configs are **not** stored in this repo (they hold experiment-specific
@@ -325,6 +429,20 @@ against decoder noise.
 - **`tables.py`** - `load_metrics(period, cfg, start, end, hives, columns)`: the one way analyses read binned per-bee metrics (1/5/60 min). Filters files by time range, adds `uid`, uses `allmetrics-<period>.parquet` only when it is newer than every per-hour file. The returned columns are the contract, so the source can later become a Mosaic run without changing analyses
 - **`events.py`** - the generic experimenter-event table (`hive, event_id, kind, t_start, t_end, cam, cell_id, x_px, y_px, notes`, analysis-frame location): `validate_events`, `load_events`, `snap_to_cells`. Parsing an experiment's own sheet stays in the experiment repo
 - **`saved_output.py`** - `find`/`load` the newest version of a shared table in `saved_output/<folder>/` (LATEST, `vN/`, `_vN` files), `next_version`/`set_latest` for writing a new version, `questions_dir` for layer 2 output (`<basedir>/questions_output/<question>/`). Experiment repos pass their mount points as `candidates`
+
+### Mosaic Subpackage
+
+`bb_metrics.mosaic`, source folder `mosaic_adapter/`. Importing it needs the mosaic extra (see [Mosaic](#mosaic)).
+
+- **`converter.py`** - the track converter `bb_metrics__hive_hour` (`HiveHour`, `HiveHourParams`), `file_bounds`, `resolve_uid`
+- **`adapter.py`** - between a staged recording and the metric code: `season_config`, `configuration`, `grid_lookup`, `hour_files`, `hour_of`
+- **`fingerprint.py`** - `METRIC_FILES`, `ADAPTER_FILES`, `package_fingerprint`, `adapter_fingerprint`: the digests that a recipe records and a run checks
+- **`stage.py`** - `stage_window`, `repartition` and the `python -m bb_metrics.mosaic.stage` command; the names of a stage's files and folders (`alldetections_file_name`, `link_alldetections`, `camera_file_name`, `ALLDETECTIONS_DIR`, `CALIBRATION`, `GRID_TABLE`) and its checksum manifest (`source_sums_path`, `read_source_sums`, `write_source_sums`)
+- **`build.py`** - the dataset, the feature definition, the product recipe and the provenance, and the `python -m bb_metrics.mosaic.build` command
+- **`bbmetrics_five_minute.py`** - the source of the `bbmetrics-five-minute` feature, which mosaic stores in a dataset. The package does not import it
+- **`parity.py`** - a direct BB Metrics run of the product and its comparison with a mosaic run
+- **`results.py`** - reading a pipeline's step outputs from a dataset, and `run_mosaic`, which runs a `python -m mosaic` command
+- **`synthetic.py`** - an invented hive, staged for tests
 
 ### Utility Modules
 

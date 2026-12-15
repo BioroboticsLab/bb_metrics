@@ -25,10 +25,14 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+mosaic = ["mosaic-behavior>=0.28.0; python_version >= '3.13'"]
+
+[project.entry-points."mosaic.track_converters"]
+bb_metrics__hive_hour = "bb_metrics.mosaic.converter:HiveHour"
 
 [tool.setuptools]
-packages = ["bb_metrics", "bb_metrics.config"]
-package-dir = {"bb_metrics" = ".", "bb_metrics.config" = "config"}
+packages = ["bb_metrics", "bb_metrics.config", "bb_metrics.mosaic"]
+package-dir = {"bb_metrics" = ".", "bb_metrics.config" = "config", "bb_metrics.mosaic" = "mosaic_adapter"}
 
 [tool.setuptools.package-data]
 "bb_metrics.config" = ["*.json"]
