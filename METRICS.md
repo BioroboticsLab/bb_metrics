@@ -158,8 +158,6 @@ one segment row that day.
 | `feeder_visit_duration_mean`, `exit_visit_duration_mean` | Mean visit `duration_seconds` that day. **0 (not NaN) when there were no visits**, so exclude zero-visit days before averaging durations. |
 
 Notes:
-- The weighted-mean denominator includes the weights of segments where the value is NaN (for
-  example `speed_median` with too few valid steps). This biases those daily means low.
 - Visits are left-joined. A bee seen at a feeder or exit on a day without any in-hive segment row
   does not appear in the matrix.
 - Because the gate drops short segments, the day sums count only gated segments. For 60-min

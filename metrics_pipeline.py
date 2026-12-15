@@ -466,10 +466,13 @@ def build_day_data_matrix(
         df_metrics["uid"] = assign_uid(df_metrics, dftags).values
 
     def weighted_mean(values, weights):
-        total_weight = np.nansum(weights)
+        values = np.asarray(values, dtype=float)
+        weights = np.asarray(weights, dtype=float)
+        ok = ~np.isnan(values) & ~np.isnan(weights)
+        total_weight = weights[ok].sum()
         if total_weight == 0:
             return np.nan
-        return np.nansum(values * weights) / total_weight
+        return (values[ok] * weights[ok]).sum() / total_weight
 
     df_metrics["Hour"] = df_metrics["timestamp_start_cest"].dt.hour + df_metrics["timestamp_start_cest"].dt.minute / 60.0
     if daysine_peaktime is None:
