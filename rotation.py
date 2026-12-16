@@ -146,7 +146,8 @@ class RotationConfig:
 
     def transform_orientation(self, orientation_orig: np.ndarray) -> np.ndarray:
         """
-        Transform orientation angles to match the rotation.
+        Transform orientation angles to match the rotation. In image coordinates
+        y increases downward, so atan2(dy, dx) increases clockwise.
 
         Parameters
         ----------
@@ -161,11 +162,9 @@ class RotationConfig:
         if self.rotation == 'none':
             return orientation_orig
         elif self.rotation == 'cw90':
-            # Apply 90° clockwise rotation to orientation
-            return (orientation_orig - np.pi / 2) % (2 * np.pi)
-        elif self.rotation == 'ccw90':
-            # Apply 90° counter-clockwise rotation to orientation
             return (orientation_orig + np.pi / 2) % (2 * np.pi)
+        elif self.rotation == 'ccw90':
+            return (orientation_orig - np.pi / 2) % (2 * np.pi)
         elif self.rotation == '180':
             # Apply 180° rotation to orientation
             return (orientation_orig + np.pi) % (2 * np.pi)
