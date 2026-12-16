@@ -437,10 +437,10 @@ def constant_calibration_tables(
 
 
 # ---------------------------------------------------------------------------
-# Tag orientation -> analysis-frame heading
+# Legacy per-camera orientation calibration
 # ---------------------------------------------------------------------------
-# Trajectory `orientation` is the decoder's tag angle. The body heading in the analysis frame is
-#     heading = wrap(sign * orientation + offset)
+# Trajectory `orientation` is the decoder's tag angle. The legacy estimate of body orientation is
+#     orientation_corrected = wrap(sign * orientation + offset)
 # with sign in {+1, -1} and offset in radians, per camera. Both are calibrated from data (travel
 # direction of clearly moving bees) and recorded per season in
 # saved_output/calibration/orientation.json, so every analysis uses the same values.
@@ -489,7 +489,7 @@ def calibrate_orientation(traj: pd.DataFrame, move_min_px: float = 8.0,
 
 
 def heading(orientation, sign: int, offset_rad: float):
-    """Analysis-frame body heading (radians, wrapped to [-pi, pi)) from tag orientation."""
+    """Legacy camera-adjusted orientation. For movement heading see tag_orientation.compute_heading."""
     import numpy as np
     return _wrap(sign * np.asarray(orientation, float) + offset_rad)
 

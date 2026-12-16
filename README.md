@@ -422,7 +422,7 @@ against decoder noise.
 - **`metrics_pipeline.py`** - High-level pipeline functions for pairing files and dispatching metric calculations
 - **`metricsfunctions.py`** - Core metric computation functions (movement, spatial, comb histograms)
 - **`feedercams.py`** - Feeder/exit camera detection processing and visit calculation
-- **`calibration.py`** - Camera calibration, corner detection, pixel-to-cm conversion; tag orientation -> analysis-frame heading (`calibrate_orientation`, `heading`, `load_orientation`, recorded per season in `saved_output/calibration/orientation.json`)
+- **`calibration.py`** - Camera calibration, corner detection, pixel-to-cm conversion; legacy camera-level tag calibration (`calibrate_orientation`, `heading`, `load_orientation`, recorded per season in `saved_output/calibration/orientation.json`)
 - **`rotation.py`** - Coordinate system rotation utilities
 - **`lifespan.py`** - Exact birth/death changepoint posteriors per uid, tag-log reconciliation, detection-cut calibration, free-tag calls
 - **`uid.py`** - uid (tag generation) assignment from the tag-introduction table
@@ -517,7 +517,7 @@ Parquet files with columns:
 - `cam_id` - Camera ID
 - `x_hive`, `y_hive` - Hive-centric coordinates (rotated, cm)
 - `x_pixels`, `y_pixels` - Original pixel coordinates
-- `orientation` - Bee orientation angle
+- `orientation` - Measured tag orientation in radians (see optional step 1b)
 
 ### Metrics Files
 
@@ -552,3 +552,55 @@ column; derive it from the last character of `cam_id`. See METRICS.md §5.
 **Memory errors**: Reduce `num_processes`, process fewer files at once, or use coarser time divisions (5min instead of 1min).
 
 **Speed jumps**: If too much data is filtered out, increase `max_speed` threshold in `filter_speed_jumps()`.
+
+## Optional per-bee tag orientation (step 1b)
+
+After processing trajectories, use `notebook_templates/1b_calibrate_tag_orientations.ipynb`.
+Install the `orientation` extra for Parquet and compiled extraction. Each input must
+be a single camera-hour with UTC timestamps and calibrated positions. Use one
+consistent trajectory release. Explicitly choose `fixed` for current geometry or
+`legacy_180` for old quarter-turn files affected by issue #1. The latter adds π
+in memory. Never combine this with the legacy per-camera orientation JSON.
+
+```python
+from bb_metrics import tag_orientation as to
+
+offsets = to.load_orientation_offsets(cfg, version="v1")
+d = to.apply_orientation_correction(traj, offsets, cfg, convention="fixed")
+```
+
+The original `orientation` is the recorded tag angle. `orientation_tag` is its
+geometrically correct analysis-frame value. `orientation_corrected` estimates
+body orientation by adding the individual offset modulo 2π. Both are radians,
+clockwise from image right. Missing, ambiguous and under-sampled estimates give
+NaN. A large offset is flagged separately and can still be valid. `heading`
+is direction of displacement, computed with `to.compute_heading(dx, dy)` at
+the chosen scale, and is undefined for stationary points.
+
+For each local introduction interval, the estimator pools all available hours
+and camera sides. It uses straight movements of at least 1 cm in at most 3 s
+(path straightness ≥ 0.8, gaps ≤ 0.5 s). At least 30 chords from 8 segments
+are required. The signed circular mean of heading minus tag angle is the
+correction. The 95% half-width uses 300 segment bootstrap samples. The population
+mode (pilot circular kernel, individual half-width < 10°) and camera summaries
+are diagnostics only. No population term is added or subtracted.
+
+For reused tags, supply the introduction log and ambiguous (hive, new_uid)
+pairs to `identity_intervals`. Before reuse the old carrier remains usable.
+For simultaneous forward and backward mountings, inspect individual residuals
+on separated tracks **before** assigning identities or fitting one offset.
+
+```python
+chords = to.extract_motion_chords(tracklets, convention="fixed", track_col="track_id")
+tracks = to.track_diagnostics(chords)  # signed mean and axial concentration per track
+```
+
+A pooled mean can hide two opposing modes. The standard hourly trajectory
+export drops track IDs. Use upstream tracklets with the same coordinate
+columns for this check. The calibration makes no automatic identity assignments
+based on mounting direction.
+
+`save_calibration` creates a complete `saved_output/tag_orientation/vN/` with
+the offset table, camera summary, parameters and optional plots. It never
+changes LATEST. When no LATEST exists the shared loader selects the highest
+version. Pin the version for reproducibility.
